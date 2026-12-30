@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Monochrome — Music Player</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles/01-base.css" />
+  <link rel="stylesheet" href="./styles/02-layout.css" />
+  <link rel="stylesheet" href="./styles/03-youtube.css" />
+  <link rel="stylesheet" href="./styles/04-player.css" />
+  <link rel="stylesheet" href="./styles/05-pulse-queue.css" />
+  <link rel="stylesheet" href="./styles/06-overlays.css" />
+  <link rel="stylesheet" href="./styles/07-responsive-power.css" />
+</head>
+<body>
+
+<!-- Ambient background that takes the color of the current song -->
+<div class="ambient" id="ambient" aria-hidden="true">
+  <span class="ambient-layer" id="ambientA"></span>
+  <span class="ambient-layer" id="ambientB"></span>
+  <span class="pulse-bloom" id="pulseBloom"></span>
+</div>
+
+<!-- SVG SPRITE (Monochrome stroke icons) -->
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+  <symbol id="i-youtube" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="4"/><polygon points="10 9 15 12 10 15 10 9"/></symbol>
+  <symbol id="i-playlist" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></symbol>
+  <symbol id="i-focus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none"/><line x1="5" y1="19" x2="5" y2="5" stroke-width="2.2"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"/><line x1="19" y1="5" x2="19" y2="19" stroke-width="2.2"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="i-repeat-one" viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><text x="12" y="15.5" font-size="7" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">1</text></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="11" y2="18"/><polygon points="16 14 22 17 16 20 16 14" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0 .33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+</svg>
+
+<!-- APP SHELL -->
+<div id="app">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">M</div>
+      <span>Monochrome</span>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-btn active" data-view="library">
+        <svg class="ico"><use href="#i-library"/></svg>
+        Library
+      </button>
+      <button class="nav-btn" data-view="youtube">
+        <svg class="ico"><use href="#i-youtube"/></svg>
+        YouTube Streams
+      </button>
+      <button class="nav-btn" data-view="playlists">
+        <svg class="ico"><use href="#i-playlist"/></svg>
+        Playlists
+      </button>
+      <button class="nav-btn" data-view="focus">
+        <svg class="ico"><use href="#i-focus"/></svg>
+        Focus Mode
+      </button>
+    </nav>
+
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-label">Your Playlists</div>
+    <div id="sidebarPlaylists"></div>
+
+    <div class="sidebar-footer">
+      <button class="btn-primary" id="addSongsBtn">
+        <svg class="ico ico-sm"><use href="#i-plus"/></svg>
+        Add Songs
+      </button>
+      <button class="btn-ghost" id="settingsBtn">
+        <svg class="ico ico-sm"><use href="#i-settings"/></svg>
+        Settings &amp; more
+      </button>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="main">
+    <div class="main-topbar">
+      <nav class="mobile-nav" aria-label="Views">
+        <button class="mobile-nav-btn active" data-view="library" title="Library" aria-label="Library"><svg class="ico ico-sm"><use href="#i-library"/></svg></button>
+        <button class="mobile-nav-btn" data-view="youtube" title="YouTube Streams" aria-label="YouTube Streams"><svg class="ico ico-sm"><use href="#i-youtube"/></svg></button>
+        <button class="mobile-nav-btn" data-view="playlists" title="Playlists" aria-label="Playlists"><svg class="ico ico-sm"><use href="#i-playlist"/></svg></button>
+        <button class="mobile-nav-btn" data-view="focus" title="Focus Mode" aria-label="Focus Mode"><svg class="ico ico-sm"><use href="#i-focus"/></svg></button>
+      </nav>
+      <div class="search-box">
+        <svg class="ico ico-sm search-ico"><use href="#i-search"/></svg>
+        <input type="text" id="searchInput" placeholder="Search tracks, artists... ( / )" autocomplete="off" />
+      </div>
+      <div class="topbar-actions">
+        <button class="btn-ghost" id="addYoutubeBtn">
+          <svg class="ico ico-sm"><use href="#i-youtube"/></svg>
+          YouTube
+        </button>
+        <button class="btn-ghost" id="newPlaylistBtn">
+          <svg class="ico ico-sm"><use href="#i-plus"/></svg>
+          Playlist
+        </button>
+        <button class="btn-ghost top-icon-btn" id="settingsTopBtn" title="Settings &amp; more" aria-label="Settings and more">
+          <svg class="ico ico-sm"><use href="#i-settings"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="content-wrap" id="content"></div>
+  </main>
+
+  <!-- NOW PLAYING PANEL -->
+  <aside class="np-panel" id="npPanel" aria-label="Now Playing"></aside>
+
+  <!-- PLAYER BAR -->
+  <footer class="player-bar">
+    <div class="now-playing">
+      <div class="np-art-wrap" id="npArtWrap" title="Open Now Playing / toggle video preview" role="button" tabindex="0" aria-label="Now Playing artwork">
+        <div class="thumb-fallback" id="npArtFallback">
+          <svg class="ico"><use href="#i-music"/></svg>
+        </div>
+        <img id="npArtImg" style="display:none" alt="" />
+        <button class="np-video-badge" id="npVideoBadge" title="Expand Video" style="display:none">
+          <svg class="ico"><use href="#i-video"/></svg>
+        </button>
+      </div>
+
+      <div class="np-text">
+        <div id="npTitle">No track playing</div>
+        <div id="npArtist">Select a track to begin</div>
+      </div>
+
+      <canvas id="visualizer" width="44" height="36"></canvas>
+    </div>
+
+    <button class="mobile-now-strip" id="mobileNowPlaying" type="button" aria-label="Open Now Playing sheet">
+      <span class="mobile-now-thumb" id="mobileNowThumb"><svg class="ico ico-sm"><use href="#i-music"/></svg></span>
+      <span class="mobile-now-text">
+        <span id="mobileNowTitle">No track playing</span>
+        <span id="mobileNowArtist">Tap for Now Playing</span>
+      </span>
+      <svg class="ico ico-sm" aria-hidden="true"><use href="#i-up"/></svg>
+    </button>
+
+    <div class="center-controls">
+      <div class="controls">
+        <button class="ctrl-btn" id="shuffleBtn" title="Shuffle (S)">
+          <svg class="ico ico-sm"><use href="#i-shuffle"/></svg>
+        </button>
+        <button class="ctrl-btn" id="prevBtn" title="Previous">
+          <svg class="ico"><use href="#i-prev"/></svg>
+        </button>
+        <button id="playBtn" title="Play/Pause (Space)">
+          <svg class="ico"><use href="#i-play"/></svg>
+        </button>
+        <button class="ctrl-btn" id="nextBtn" title="Next">
+          <svg class="ico"><use href="#i-next"/></svg>
+        </button>
+        <button class="ctrl-btn" id="repeatBtn" title="Repeat (R)">
+          <svg class="ico ico-sm"><use href="#i-repeat"/></svg>
+        </button>
+      </div>
+
+      <div class="progress-row">
+        <span class="time-label" id="curTime">0:00</span>
+        <input type="range" id="progressBar" min="0" max="1000" value="0" step="1" />
+        <span class="time-label" id="durTime">0:00</span>
+      </div>
+    </div>
+
+    <div class="right-controls">
+      <button class="speed-pill" id="speedBtn" title="Playback speed for local files" aria-label="Playback speed">1×</button>
+      <button class="ctrl-btn" id="sleepBtn" title="Sleep timer" aria-label="Sleep timer">
+        <svg class="ico ico-sm"><use href="#i-moon"/></svg>
+      </button>
+      <button class="ctrl-btn" id="queueBtn" title="Up Next Queue">
+        <svg class="ico ico-sm"><use href="#i-queue"/></svg>
+      </button>
+      <button class="ctrl-btn" id="videoToggleBtn" title="Toggle Video Preview (V)" disabled>
+        <svg class="ico ico-sm"><use href="#i-video"/></svg>
+      </button>
+      <button class="ctrl-btn" id="muteBtn" title="Mute (M)">
+        <svg class="ico ico-sm"><use href="#i-volume"/></svg>
+      </button>
+      <input type="range" id="volumeBar" min="0" max="100" value="80" />
+    </div>
+  </footer>
+</div>
+
+<!-- QUEUE DRAWER -->
+<aside class="queue-drawer" id="queueDrawer">
+  <div class="queue-header">
+    <h3>Up Next <span class="queue-count" id="queueCount"></span></h3>
+    <div class="queue-header-actions">
+      <button class="queue-clear-btn" id="clearQueueBtn" title="Remove everything except the current track">Clear</button>
+      <button class="icon-btn" id="closeQueueBtn" title="Close" aria-label="Close queue">
+        <svg class="ico ico-sm"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="queue-hint">Drag to reorder · use the arrows for keyboard-friendly moves</div>
+  <div class="queue-body" id="queueBody"></div>
+</aside>
+
+<!-- MOBILE NOW PLAYING SHEET -->
+<div class="np-sheet-overlay" id="npSheetOverlay" aria-hidden="true">
+  <section class="np-sheet" id="npSheet" role="dialog" aria-modal="true" aria-label="Now Playing">
+    <div class="np-sheet-top">
+      <span class="np-sheet-grip" aria-hidden="true"></span>
+      <span class="np-sheet-heading">Now Playing</span>
+      <button class="icon-btn np-sheet-close" id="npSheetClose" title="Close" aria-label="Close Now Playing">
+        <svg class="ico ico-sm"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="np-sheet-body" id="npSheetBody"></div>
+    <div class="np-sheet-foot">
+      <button class="btn-ghost" id="npSheetQueueBtn" type="button">
+        <svg class="ico ico-sm"><use href="#i-queue"/></svg> Open Up Next queue
+      </button>
+    </div>
+  </section>
+</div>
+
+<!-- IMPORT STATUS -->
+<div class="import-status" id="importStatus" hidden role="status" aria-live="polite"></div>
+
+<!-- VIDEO PREVIEW (PiP) -->
+<div class="video-preview hidden" id="videoPreview">
+  <div id="videoPreviewInner">
+    <div id="ytPlayerHost"></div>
+  </div>
+  <button id="closeVideoBtn" title="Hide video">
+    <svg class="ico ico-sm"><use href="#i-close"/></svg>
+  </button>
+</div>
+
+<!-- DROP OVERLAY -->
+<div class="drop-overlay" id="dropOverlay">
+  Drop audio files to add to Library
+</div>
+
+<!-- TOASTS -->
+<div id="toastContainer" role="status" aria-live="polite" aria-atomic="false"></div>
+
+
+<script src="./js/00-platform.js"></script>
+<script src="./js/01-state-utils.js"></script>
+<script src="./js/02-db.js"></script>
+<script src="./js/03-local-engine.js"></script>
+<script src="./js/04-youtube-engine.js"></script>
+<script src="./js/05-youtube-url.js"></script>
+<script src="./js/06-imports.js"></script>
+<script src="./js/07-library-ops.js"></script>
+<script src="./js/08-playback-queue.js"></script>
+<script src="./js/09-progress-media.js"></script>
+<script src="./js/10-visualizer-pulse.js"></script>
+<script src="./js/11-render-shared.js"></script>
+<script src="./js/12-render-library-yt.js"></script>
+<script src="./js/13-render-playlists-focus.js"></script>
+<script src="./js/14-render-search-nav.js"></script>
+<script src="./js/15-player-ui.js"></script>
+<script src="./js/16-modals-core.js"></script>
+<script src="./js/17-playlist-modals.js"></script>
+<script src="./js/18-misc-modals.js"></script>
+<script src="./js/19-playback-settings.js"></script>
+<script src="./js/20-backup.js"></script>
+<script src="./js/21-settings-modal.js"></script>
+<script src="./js/22-events.js"></script>
+<script src="./js/23-init.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+[package]
+name = "monochrome"
+version = "1.0.0"
+description = "Monochrome — a local-first desktop music player"
+authors = ["Monochrome contributors"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "monochrome_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.1", features = [] }
+
+[dependencies]
+base64 = "0.23.1"
+rfd = "0.18.0"
+reqwest = { version = "0.13.6", default-features = false, features = ["json", "default-tls", "charset", "http2", "system-proxy"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2.13.1", features = [] }
+tauri-plugin-single-instance = "2.5.5"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

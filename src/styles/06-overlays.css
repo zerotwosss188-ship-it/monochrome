@@ -1,0 +1,166 @@
+  /* ============================================================
+     MODAL & TOAST & DROP OVERLAY
+     ============================================================ */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+  }
+  .modal {
+    background: #111;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 22px;
+    width: 92%;
+    max-width: 420px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8);
+  }
+  .modal h3 {
+    font-size: 16px;
+    font-weight: 600;
+    margin-bottom: 14px;
+  }
+  .modal input[type="text"] {
+    width: 100%;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 11px 13px;
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+    margin-bottom: 16px;
+  }
+  .modal input[type="text"]:focus { border-color: var(--white); }
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .playlist-options {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 14px;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .playlist-option {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 13px;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    text-align: left;
+  }
+  .playlist-option:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-strong);
+  }
+
+  #toastContainer {
+    position: fixed;
+    bottom: calc(var(--player-h) + 16px);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 300;
+    pointer-events: none;
+    align-items: center;
+  }
+  .toast {
+    background: #18181b;
+    border: 1px solid var(--border-strong);
+    color: #fff;
+    padding: 10px 16px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    font-weight: 500;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+    animation: toastIn 0.2s ease;
+  }
+  .toast.error { border-color: #ef4444; }
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .drop-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.82);
+    border: 2px dashed var(--white);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 250;
+    pointer-events: none;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--white);
+  }
+  .drop-overlay.visible { display: flex; }
+
+  /* ============================================================
+     FOCUS, MOBILE NAV & REDUCED MOTION
+     ============================================================ */
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  .track-row:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.72);
+    outline-offset: 2px;
+  }
+
+  .mobile-nav { display: none; gap: 4px; order: 1; }
+  .mobile-nav-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .mobile-nav-btn.active {
+    color: var(--text);
+    border-color: var(--border-strong);
+    background: var(--bg-elevated);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .has-art-fill::before,
+    .ambient-layer,
+    .thumb-wrap img,
+    .continue-card,
+    .yt-rail-card { transition: none !important; }
+    .row-eq i { animation: none !important; height: 62%; }
+    .row-eq i:nth-child(2) { height: 40%; }
+    .row-eq i:nth-child(3) { height: 78%; }
+    /* Pulse stays on as a glow-only cue under reduced motion: no scaling, no movement.
+       Glow and borders still breathe with the music. */
+    html.pulse-on .np-art-wrap,
+    html.pulse-on #playBtn,
+    html.pulse-on #progressBar::-webkit-slider-thumb {
+      transform: none !important;
+    }
+    .np-breath i { transform: none !important; }
+    .np-breath i:nth-child(1) { height: 45%; }
+    .np-breath i:nth-child(2) { height: 100%; }
+    .np-breath i:nth-child(3) { height: 74%; }
+    .np-breath i:nth-child(4) { height: 38%; }
+    html.pulse-on .np-breath i {
+      opacity: calc(0.4 + var(--pulse-boom) * 0.6);
+    }
+  }

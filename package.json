@@ -1,0 +1,30 @@
+{
+  "name": "monochrome-player",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Monochrome — a local-first desktop music player for Windows.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "tauri dev",
+    "dev:web": "vite",
+    "build:web": "vite build",
+    "preview:web": "vite preview",
+    "build": "tauri build --no-bundle",
+    "package": "tauri build --bundles nsis",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "check": "npm run lint && npm run test && npm run build:web"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
