@@ -1,8 +1,18 @@
 # Monochrome
 
-A local-first desktop music player for Windows. Monochrome plays audio files stored on your PC and YouTube videos or playlists through YouTube's embedded player, with playlists, a queue, focus mode, a visualizer, and a pulse effect.
+**A lightweight Windows desktop music player for local files and YouTube — under 0.1% idle CPU, ~311 MB RAM, with focus-aware animations that pause while you game.**
+
+Monochrome plays audio files stored on your PC and YouTube videos or playlists through YouTube's embedded player, with playlists, a queue, focus mode, a visualizer, a pulse effect, and a Performance mode that keeps foreground playback quiet.
 
 There are no accounts, no telemetry, and no cloud sync.
+
+## Screenshots
+
+![Monochrome library playing a local track with the visualizer and pulse glow](docs/screenshots/library.png)
+
+| Settings and Performance mode | YouTube playback |
+| --- | --- |
+| ![Settings & more with the Performance mode toggle](docs/screenshots/settings-performance.png) | ![YouTube view playing a track with the simulated pulse panel](docs/screenshots/youtube.png) |
 
 ## Features
 
