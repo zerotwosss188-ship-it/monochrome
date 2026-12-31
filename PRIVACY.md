@@ -8,8 +8,12 @@ Monochrome stores the following inside its WebView2 profile on your PC:
 
 - Local audio files you import, as binary blobs in IndexedDB.
 - Track metadata (title, artist, duration, thumbnail URL, play count, last played time, resume position), YouTube source details, playlists, and the queue.
-- Preferences such as volume, EQ, playback speed, pulse settings, sort order, and the last known playback state.
+- Preferences such as volume, EQ, playback speed, pulse settings, sort order, close-to-tray, and the last known playback state.
 - A small artwork color cache in `localStorage`.
+
+The app disables WebView2 general autofill and password saving, and passes browser flags that turn off background networking, component updates, sync, extensions, first-run UI, Chromium's breakpad crash reporter (WebView2 still runs its `crashpad-handler` helper process), translate, optimization hints, media router, autofill server communication, Edge autofill/shopping/wallet extras, and the out-of-process audio service; it also enables Chromium's low-end device mode and caps V8's young-generation heap. It stores no form or password data of its own. The only preference the Rust shell keeps about playback is an in-memory "currently playing" flag used to avoid suspending the hidden window while audio is playing; it is never written to disk.
+
+If you turn on **Settings & more > Desktop & startup > Launch at Windows startup**, Monochrome also stores a single `Monochrome` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` in your Windows user profile so Windows can start it minimized to the tray when you sign in. It contains only the path to the installed executable and `--minimized`. Turning the switch off, using **Erase all data**, or uninstalling Monochrome removes that value. Monochrome writes no other registry values.
 
 You can remove this data in the app with **Settings & more > Erase all data**. Uninstalling the app removes the installed program; you can also delete the app's WebView2 data folder under `%LOCALAPPDATA%\com.monochrome.player` if you want to remove any leftover profile data.
 

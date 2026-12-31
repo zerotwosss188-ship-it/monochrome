@@ -24,18 +24,19 @@ async function loadAllFromDB() {
       state.youtubeSources.set(s.id, s);
     });
 
-    // Repair data saved by earlier versions: drop YouTube sources left empty by a
-    // failed/interrupted import (they blocked re-adding with "already added"), and
-    // give populated YouTube playlists their auto-created library playlist.
+    // Repair saved data: drop YouTube sources left empty by a failed/interrupted
+    // import (they blocked re-adding with "already added"), detach tracks whose
+    // source no longer exists, and remove legacy auto-created playlist mirrors now
+    // that YouTube playlists live only in YouTube Streams.
     for (const [sid, src] of Array.from(state.youtubeSources.entries())) {
       const srcTracks = Array.from(state.tracks.values()).filter((t) => t.youtubeSourceId === sid);
       if (srcTracks.length === 0) {
         state.youtubeSources.delete(sid);
         try { await idbDelete(state.db, 'youtubeSources', sid); } catch (e) {}
-        continue;
       }
-      await ensureLinkedPlaylistForSource(src);
     }
+    await detachOrphanedYouTubeTracks();
+    await pruneLegacyLinkedPlaylists();
 
     const settings = await idbGetAll(state.db, 'settings');
     settings.forEach((s) => {
@@ -48,6 +49,8 @@ async function loadAllFromDB() {
         state.pulseEnabled = !!s.value;
       } else if (s.key === 'performanceMode') {
         state.performanceMode = !!s.value;
+      } else if (s.key === 'closeToTray') {
+        state.closeToTray = s.value !== false;
       } else if (s.key === 'pulseBpm' && typeof s.value === 'number') {
         state.pulseBpm = clampNum(Math.round(s.value), 60, 180);
         state.pulseDefaultBpm = state.pulseBpm;
@@ -101,6 +104,7 @@ async function init() {
 
   LocalEngine.init();
   await loadAllFromDB();
+  await syncDesktopPreferences();
 
   LocalEngine.setPlaybackRate(state.playbackRate || 1);
   syncOutputVolume();

@@ -3,17 +3,18 @@
 function renderPlaylistsListView(container) {
   const playlists = Array.from(state.playlists.values())
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const ytPlaylists = getYouTubePlaylistEntries();
 
   let html =
     '<div class="page-header">' +
       '<div>' +
         '<div class="page-title">Playlists</div>' +
-        '<div class="page-subtitle">' + playlists.length + ' playlists</div>' +
+        '<div class="page-subtitle">' + countLabel(playlists.length + ytPlaylists.length, 'playlist') + '</div>' +
       '</div>' +
       '<button class="btn-primary" id="newPlHeaderBtn"><svg class="ico ico-sm"><use href="#i-plus"/></svg> New Playlist</button>' +
     '</div>';
 
-  if (playlists.length === 0) {
+  if (playlists.length === 0 && ytPlaylists.length === 0) {
     html +=
       '<div class="empty">' +
         '<div class="empty-ico"><svg class="ico ico-lg"><use href="#i-playlist"/></svg></div>' +
@@ -25,6 +26,10 @@ function renderPlaylistsListView(container) {
     container.querySelector('#newPlHeaderBtn').addEventListener('click', promptNewPlaylist);
     container.querySelector('#emptyNewPlaylistBtn').addEventListener('click', promptNewPlaylist);
     return;
+  }
+
+  if (ytPlaylists.length > 0 && playlists.length > 0) {
+    html += '<div class="section-head"><div class="section-title">Your Playlists</div></div>';
   }
 
   playlists.forEach((pl) => {
@@ -48,12 +53,13 @@ function renderPlaylistsListView(container) {
     const artUrl = firstArtTrack ? getTrackArtUrl(firstArtTrack) : '';
 
     html +=
-      '<div class="yt-source-card has-art-fill" data-open-pl="' + escapeHtml(pl.id) + '" ' +
+      '<div class="yt-source-card has-art-fill" role="button" tabindex="0" data-open-pl="' + escapeHtml(pl.id) + '" ' +
+        'aria-label="Open playlist ' + escapeHtml(pl.name) + '" ' +
         artAttrs(artUrl, pl.name, 'cursor:pointer;') + '>' +
         '<div class="hero-art" style="width:64px;height:64px;border-radius:6px;">' + mosaic + '</div>' +
         '<div class="yt-source-info">' +
           '<div class="yt-source-title">' + escapeHtml(pl.name) + '</div>' +
-          '<div class="yt-source-meta">' + tracks.length + ' tracks' +
+          '<div class="yt-source-meta">' + countLabel(tracks.length, 'track') +
             (totalDur > 0 ? ' · ' + formatTime(totalDur) : '') +
           '</div>' +
         '</div>' +
@@ -65,13 +71,78 @@ function renderPlaylistsListView(container) {
       '</div>';
   });
 
+  if (ytPlaylists.length > 0) {
+    html +=
+      '<div class="section-head"' + (playlists.length > 0 ? ' style="margin-top:24px;"' : '') + '>' +
+        '<div class="section-title">YouTube Playlists</div>' +
+        '<div class="section-sub">Imported in YouTube Streams</div>' +
+      '</div>';
+    ytPlaylists.forEach(({ source, tracks }) => {
+      const title = source.title || 'YouTube Playlist';
+      let mosaic = '';
+      for (let i = 0; i < 4; i++) {
+        const t = tracks[i];
+        if (t) mosaic += renderThumbHtml(t);
+        else mosaic += '<div style="background:#141416"></div>';
+      }
+      const totalDur = tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
+      const firstArtTrack = tracks.find((t) => getTrackArtUrl(t));
+      const fallbackArt = source.videoIds && source.videoIds[0] ? ytThumbUrl(source.videoIds[0]) : '';
+      const artUrl = firstArtTrack
+        ? getTrackArtUrl(firstArtTrack)
+        : safeArtUrl(source.thumbnail, fallbackArt);
+      html +=
+        '<div class="yt-source-card has-art-fill" role="button" tabindex="0" ' +
+          'data-open-yt-source="' + escapeHtml(source.id) + '" ' +
+          'aria-label="Open YouTube playlist ' + escapeHtml(title) + ' in YouTube Streams" ' +
+          artAttrs(artUrl, title, 'cursor:pointer;') + '>' +
+          '<div class="hero-art" style="width:64px;height:64px;border-radius:6px;">' + mosaic + '</div>' +
+          '<div class="yt-source-info">' +
+            '<div class="yt-source-title">' + escapeHtml(title) + '</div>' +
+            '<div class="yt-source-meta">YouTube playlist · ' + countLabel(tracks.length, 'track') +
+              (totalDur > 0 ? ' · ' + formatTime(totalDur) : '') +
+            '</div>' +
+          '</div>' +
+          '<div class="yt-source-actions">' +
+            '<button type="button" class="btn-ghost btn-sm" data-open-yt-source-btn="' + escapeHtml(source.id) + '">' +
+              '<svg class="ico ico-sm" aria-hidden="true"><use href="#i-youtube"/></svg> Open' +
+            '</button>' +
+          '</div>' +
+        '</div>';
+    });
+  }
+
   container.innerHTML = html;
   container.querySelector('#newPlHeaderBtn').addEventListener('click', promptNewPlaylist);
 
   container.querySelectorAll('[data-open-pl]').forEach((card) => {
+    const open = () => openPlaylist(card.dataset.openPl);
     card.addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
-      openPlaylist(card.dataset.openPl);
+      open();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.target !== card) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+    });
+  });
+
+  container.querySelectorAll('[data-open-yt-source]').forEach((card) => {
+    const open = () => showYouTubeSource(card.dataset.openYtSource);
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      open();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.target !== card) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+    });
+  });
+
+  container.querySelectorAll('[data-open-yt-source-btn]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showYouTubeSource(btn.dataset.openYtSourceBtn);
     });
   });
 
@@ -198,22 +269,56 @@ function renderPlaylistView(container, playlistId) {
   });
 }
 
+function buildFocusArtHtml(track) {
+  if (track && track.type === 'youtube' && track.videoId) {
+    const focusArt = safeArtUrl(track.thumbnail, ytThumbUrl(track.videoId));
+    if (focusArt) {
+      return (
+        '<img src="' + escapeHtml(focusArt) + '" alt="" data-thumb-fallback />' +
+        '<div class="thumb-fallback" style="display:none">' + escapeHtml(getInitials(track.title)) + '</div>'
+      );
+    }
+  }
+  if (track) {
+    return '<div class="thumb-fallback">' + escapeHtml(getInitials(track.title)) + '</div>';
+  }
+  return '<svg class="ico ico-lg"><use href="#i-focus"/></svg>';
+}
+
+function updateFocusViewTrack(track) {
+  const view = document.getElementById('focusView');
+  if (!view) return;
+  const art = view.querySelector('.focus-art');
+  if (art) art.innerHTML = buildFocusArtHtml(track);
+  const title = view.querySelector('.focus-track-title');
+  if (title) title.textContent = track ? (track.title || 'Untitled') : 'No track playing';
+  const artist = view.querySelector('.focus-track-artist');
+  if (artist) {
+    artist.textContent = track
+      ? (track.artist || (track.type === 'youtube' ? 'YouTube' : 'Local File'))
+      : 'Choose a track to pair with your focus session';
+  }
+}
+
 function renderFocusView(container) {
   const track = getCurrentTrack();
 
-  let artHtml = '<svg class="ico ico-lg"><use href="#i-focus"/></svg>';
-  if (track && track.type === 'youtube' && track.videoId) {
-    const focusArt = safeArtUrl(track.thumbnail, ytThumbUrl(track.videoId));
-    if (focusArt) artHtml = '<img src="' + escapeHtml(focusArt) + '" alt="" data-thumb-fallback />';
-  } else if (track) {
-    artHtml = '<div class="thumb-fallback" style="width:100%;height:100%;font-size:36px">' + escapeHtml(getInitials(track.title)) + '</div>';
-  }
-
   container.innerHTML =
-    '<div class="focus-view">' +
-      '<div class="focus-art">' + artHtml + '</div>' +
-      '<div class="focus-track-title">' + (track ? escapeHtml(track.title) : 'No track playing') + '</div>' +
-      '<div class="focus-track-artist">' + (track ? escapeHtml(track.artist || '') : 'Choose a track to pair with your focus session') + '</div>' +
+    '<div class="focus-view" id="focusView">' +
+      '<button type="button" class="focus-exit" id="focusExitBtn" aria-label="Exit Focus Mode (Esc)" title="Exit Focus Mode (Esc)">' +
+        'Exit Focus <span class="kbd">Esc</span>' +
+      '</button>' +
+      '<div class="focus-stage">' +
+        '<div class="focus-art-wrap">' +
+          '<div class="focus-art">' + buildFocusArtHtml(track) + '</div>' +
+        '</div>' +
+        '<div class="focus-meta">' +
+          '<div class="focus-track-title">' + (track ? escapeHtml(track.title || 'Untitled') : 'No track playing') + '</div>' +
+          '<div class="focus-track-artist">' +
+            (track ? escapeHtml(track.artist || (track.type === 'youtube' ? 'YouTube' : 'Local File')) : 'Choose a track to pair with your focus session') +
+          '</div>' +
+        '</div>' +
+      '</div>' +
       '<div class="focus-timer-box">' +
         '<div class="timer-digits" id="focusTimerDisplay">25:00</div>' +
         '<div class="focus-presets">' +
@@ -240,6 +345,8 @@ function renderFocusView(container) {
   const display = container.querySelector('#focusTimerDisplay');
   const startBtn = container.querySelector('#focusStartBtn');
   const resetBtn = container.querySelector('#focusResetBtn');
+  const exitBtn = container.querySelector('#focusExitBtn');
+  if (exitBtn) exitBtn.addEventListener('click', leaveFocusMode);
 
   const updateDisplay = () => {
     const m = Math.floor(remaining / 60);

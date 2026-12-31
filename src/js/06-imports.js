@@ -238,12 +238,9 @@ async function addYouTubeSource(url) {
     expectedIds.length > 0 && expectedIds.every((vid) => state.tracks.has('yt_' + vid)));
 
   if (alreadyComplete) {
-    // Already imported. Make sure older imports also get their linked library playlist,
-    // then jump straight to it.
-    const hadLinked = !!getLinkedPlaylistForSource(sourceId);
-    await ensureLinkedPlaylistForSource(existingSource);
+    // Already imported. Jump straight to it in YouTube Streams.
     showYouTubeSource(sourceId);
-    toast(hadLinked ? 'Playlist already added' : 'Playlist already in library — linked it in Playlists');
+    toast('Playlist already added');
     return;
   }
 
@@ -252,9 +249,7 @@ async function addYouTubeSource(url) {
   if (state.view === 'youtube') renderContent();
 
   const createdTrackIds = [];
-  let linkedPlaylist = getLinkedPlaylistForSource(sourceId);
-  let linkedWasNew = false;
-  let linkedSnapshot = linkedPlaylist ? linkedPlaylist.trackIds.slice() : null;
+  const reattachedTracks = [];
   let sourceSaved = false;
 
   try {
@@ -288,22 +283,6 @@ async function addYouTubeSource(url) {
       videoIds,
     });
 
-    // Every imported YouTube playlist also gets a regular library playlist, so it
-    // shows up in the sidebar, the Playlists page and global search.
-    if (!linkedPlaylist) {
-      linkedPlaylist = {
-        id: uid('pl'),
-        name: uniquePlaylistName(playlistTitle.slice(0, 80)),
-        trackIds: [],
-        createdAt: Date.now(),
-        youtubeSourceId: sourceId,
-      };
-      linkedWasNew = true;
-      linkedSnapshot = [];
-    } else if (linkedPlaylist.trackIds.length === 0 && linkedPlaylist.name === 'YouTube Playlist' && playlistTitle !== 'YouTube Playlist') {
-      linkedPlaylist.name = uniquePlaylistName(playlistTitle.slice(0, 80));
-    }
-
     let created = 0;
     let duplicates = 0;
     for (let i = 0; i < videoIds.length; i++) {
@@ -315,13 +294,16 @@ async function addYouTubeSource(url) {
         // A video added earlier as a single stays in the library; attach it to this
         // playlist source so it appears inside the YouTube playlist too.
         if (existing.type === 'youtube' && !existing.youtubeSourceId) {
+          reattachedTracks.push({
+            track: existing,
+            youtubeSourceId: existing.youtubeSourceId,
+            youtubePlaylistId: existing.youtubePlaylistId,
+            youtubePlaylistIndex: existing.youtubePlaylistIndex,
+          });
           existing.youtubeSourceId = sourceId;
           existing.youtubePlaylistId = parsed.playlistId;
           existing.youtubePlaylistIndex = i;
           await saveTrack(existing);
-        }
-        if (existing.type === 'youtube' && existing.youtubeSourceId === sourceId && !linkedPlaylist.trackIds.includes(trackId)) {
-          linkedPlaylist.trackIds.push(trackId);
         }
         updateImportTask(taskId, { current: i + 1, detail: (i + 1) + ' of ' + videoIds.length });
         continue;
@@ -341,16 +323,13 @@ async function addYouTubeSource(url) {
         addedAt: Date.now() + i,
       };
       state.tracks.set(trackId, track);
-      await saveTrack(track);
       createdTrackIds.push(trackId);
-      linkedPlaylist.trackIds.push(trackId);
+      await saveTrack(track);
       created++;
       updateImportTask(taskId, { current: i + 1, detail: (i + 1) + ' of ' + videoIds.length });
       if ((i + 1) % 25 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
-    state.playlists.set(linkedPlaylist.id, linkedPlaylist);
-    await savePlaylist(linkedPlaylist);
     state.youtubeSources.set(sourceId, source);
     state.youtubeSourceId = sourceId;
     await saveYouTubeSource(source);
@@ -362,7 +341,6 @@ async function addYouTubeSource(url) {
     const restoredCount = created + duplicates;
     let msg = 'Added "' + playlistTitle + '": ' + restoredCount + ' track' + (restoredCount === 1 ? '' : 's');
     if (duplicates) msg += ' · ' + duplicates + ' already in library';
-    msg += ' · saved to Playlists';
     toast(msg, undefined, { duration: 5000 });
 
     // Land on the imported playlist in YouTube Streams with it selected.
@@ -375,18 +353,14 @@ async function addYouTubeSource(url) {
       state.tracks.delete(id);
       try { await idbDelete(state.db, 'tracks', id); } catch (err) {}
     }
-    if (linkedPlaylist) {
-      if (linkedWasNew) {
-        state.playlists.delete(linkedPlaylist.id);
-        try { await idbDelete(state.db, 'playlists', linkedPlaylist.id); } catch (err) {}
-      } else {
-        linkedPlaylist.trackIds = (linkedSnapshot || []).slice();
-        if (linkedPlaylist.trackIds.length === 0) {
-          state.playlists.delete(linkedPlaylist.id);
-          try { await idbDelete(state.db, 'playlists', linkedPlaylist.id); } catch (err) {}
-        } else {
-          await savePlaylist(linkedPlaylist);
-        }
+    if (!sourceSaved) {
+      // Don't leave an already-saved single video attached to a playlist source
+      // that failed to import, or the Library filter would hide it everywhere.
+      for (const snap of reattachedTracks) {
+        snap.track.youtubeSourceId = snap.youtubeSourceId;
+        snap.track.youtubePlaylistId = snap.youtubePlaylistId;
+        snap.track.youtubePlaylistIndex = snap.youtubePlaylistIndex;
+        try { await saveTrack(snap.track); } catch (err) {}
       }
     }
     if (existingSource) {

@@ -135,10 +135,29 @@ const PulseEngine = (() => {
   let lastTempoReadoutMs = 0;
 
   // Pulse variables are only consumed inside the player bar and the Now Playing
-  // panel. Writing them on <html> would restyle the entire app every frame, so
-  // scope them to those two subtrees instead.
+  // panel, or inside the Focus Mode stage when it is active. Writing them on
+  // <html> would restyle the entire app every frame, so scope them to those
+  // subtrees instead.
   let pulseScopes = null;
+  let pulseFocusEl = null;
+  function resetPublishedPulse() {
+    publishedBoom = -1;
+    publishedLevel = -1;
+  }
   function getPulseScopes() {
+    if (root.classList.contains('focus-mode')) {
+      const focusView = document.getElementById('focusView');
+      if (focusView && focusView.style && typeof focusView.style.setProperty === 'function') {
+        if (focusView !== pulseFocusEl) {
+          pulseFocusEl = focusView;
+          resetPublishedPulse();
+        }
+        return [focusView];
+      }
+    } else if (pulseFocusEl) {
+      pulseFocusEl = null;
+      resetPublishedPulse();
+    }
     if (!pulseScopes) {
       pulseScopes = [document.querySelector('.player-bar'), document.getElementById('npPanel')]
         .filter((el) => el && el.style && typeof el.style.setProperty === 'function');
@@ -152,6 +171,9 @@ const PulseEngine = (() => {
   }
 
   function intensityFactor() {
+    // Focus Mode is a foreground desktop view, not a background/gaming scene:
+    // it always pulses at full strength, ignoring the Calm/Balanced/Intense scaling.
+    if (root.classList.contains('focus-mode')) return 1;
     return PULSE_INTENSITY[state.pulseIntensity] || 1;
   }
 

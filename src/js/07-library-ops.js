@@ -88,15 +88,6 @@ async function removeYouTubeSource(sourceId) {
   const idSet = new Set(ids);
   const plSnaps = capturePlaylistSnapshots(ids);
   const wasCurrent = ids.includes(state.currentTrackId);
-  const linkedPlaylist = getLinkedPlaylistForSource(sourceId);
-  const linkedSnap = linkedPlaylist ? {
-    id: linkedPlaylist.id,
-    name: linkedPlaylist.name,
-    trackIds: linkedPlaylist.trackIds.slice(),
-    createdAt: linkedPlaylist.createdAt || 0,
-    youtubeSourceId: sourceId,
-  } : null;
-  let removedLinkedPlaylist = null;
 
   if (wasCurrent) pausePlayback();
   state.youtubeSources.delete(sourceId);
@@ -109,19 +100,6 @@ async function removeYouTubeSource(sourceId) {
       snap.playlist.trackIds = snap.playlist.trackIds.filter((id) => !idSet.has(id));
       await savePlaylist(snap.playlist);
     }
-    if (linkedPlaylist) {
-      if (linkedPlaylist.trackIds.length === 0) {
-        // The auto-created playlist only held tracks from this source: remove it too.
-        state.playlists.delete(linkedPlaylist.id);
-        await idbDelete(state.db, 'playlists', linkedPlaylist.id);
-        removedLinkedPlaylist = linkedSnap;
-        if (state.currentPlaylistId === linkedPlaylist.id) state.currentPlaylistId = null;
-      } else {
-        // Keep it as a normal playlist if the user added other tracks to it.
-        delete linkedPlaylist.youtubeSourceId;
-        await savePlaylist(linkedPlaylist);
-      }
-    }
   } catch (e) { console.error('YouTube playlist removal failed:', e); }
 
   pruneQueueForRemovedTracks(idSet, wasCurrent);
@@ -131,7 +109,7 @@ async function removeYouTubeSource(sourceId) {
   renderQueue();
   updatePlayerUI();
 
-  toast('Removed YouTube playlist' + (removedTracks.length ? ' (' + removedTracks.length + ' tracks)' : ''), undefined, {
+  toast('Removed YouTube playlist' + (removedTracks.length ? ' (' + countLabel(removedTracks.length, 'track') + ')' : ''), undefined, {
     actionLabel: 'Undo',
     duration: 7000,
     onAction: async () => {
@@ -140,14 +118,6 @@ async function removeYouTubeSource(sourceId) {
       for (const t of removedTracks) {
         state.tracks.set(t.id, t);
         await saveTrack(t);
-      }
-      if (removedLinkedPlaylist) {
-        const restoredPl = Object.assign({}, removedLinkedPlaylist, { trackIds: removedLinkedPlaylist.trackIds.slice() });
-        state.playlists.set(restoredPl.id, restoredPl);
-        await savePlaylist(restoredPl);
-      } else if (linkedPlaylist && state.playlists.has(linkedPlaylist.id)) {
-        linkedPlaylist.youtubeSourceId = sourceId;
-        await savePlaylist(linkedPlaylist);
       }
       await restorePlaylistSnapshots(plSnaps);
       renderSidebar();
@@ -171,48 +141,47 @@ async function createPlaylist(name) {
   return pl;
 }
 
-function getLinkedPlaylistForSource(sourceId) {
-  for (const pl of state.playlists.values()) {
-    if (pl.youtubeSourceId === sourceId) return pl;
+// A track linked to a playlist source that no longer exists would be hidden
+// from both the Library and YouTube Streams; turn it back into a single video.
+async function detachOrphanedYouTubeTracks() {
+  for (const t of state.tracks.values()) {
+    if (t.type !== 'youtube' || !t.youtubeSourceId) continue;
+    if (state.youtubeSources.has(t.youtubeSourceId)) continue;
+    t.youtubeSourceId = null;
+    t.youtubePlaylistId = null;
+    t.youtubePlaylistIndex = null;
+    try { await saveTrack(t); } catch (e) {}
   }
-  return null;
 }
 
-async function ensureLinkedPlaylistForSource(source) {
-  if (!source) return null;
-  const existing = getLinkedPlaylistForSource(source.id);
-  if (existing) return existing;
-  const srcTracks = Array.from(state.tracks.values()).filter((t) => t.youtubeSourceId === source.id);
-  if (srcTracks.length === 0) return null;
-  const byId = new Map(srcTracks.map((t) => [t.id, t]));
-  const orderedIds = [];
-  for (const vid of Array.isArray(source.videoIds) ? source.videoIds : []) {
-    const id = 'yt_' + vid;
-    if (byId.has(id) && !orderedIds.includes(id)) orderedIds.push(id);
+// Older versions auto-created a mirror playlist for every imported YouTube
+// playlist. YouTube playlists now live only in YouTube Streams, so on load:
+// - delete untouched mirror playlists,
+// - keep user-added (non-source) tracks as a normal playlist,
+// - detach orphaned links whose source no longer exists.
+async function pruneLegacyLinkedPlaylists() {
+  for (const pl of Array.from(state.playlists.values())) {
+    if (!pl.youtubeSourceId) continue;
+    const sourceId = pl.youtubeSourceId;
+    if (!state.youtubeSources.has(sourceId)) {
+      delete pl.youtubeSourceId;
+      await savePlaylist(pl);
+      continue;
+    }
+    const sourceTrackIds = new Set();
+    for (const t of state.tracks.values()) {
+      if (t.youtubeSourceId === sourceId) sourceTrackIds.add(t.id);
+    }
+    const extras = pl.trackIds.filter((id) => state.tracks.has(id) && !sourceTrackIds.has(id));
+    if (extras.length === 0) {
+      state.playlists.delete(pl.id);
+      try { await idbDelete(state.db, 'playlists', pl.id); } catch (e) {}
+    } else {
+      pl.trackIds = extras;
+      delete pl.youtubeSourceId;
+      await savePlaylist(pl);
+    }
   }
-  srcTracks
-    .slice()
-    .sort((a, b) => (Number(a.youtubePlaylistIndex) || 0) - (Number(b.youtubePlaylistIndex) || 0))
-    .forEach((t) => { if (!orderedIds.includes(t.id)) orderedIds.push(t.id); });
-  const pl = {
-    id: uid('pl'),
-    name: uniquePlaylistName(String(source.title || 'YouTube Playlist').slice(0, 80)),
-    trackIds: orderedIds,
-    createdAt: source.addedAt || Date.now(),
-    youtubeSourceId: source.id,
-  };
-  state.playlists.set(pl.id, pl);
-  await savePlaylist(pl);
-  return pl;
-}
-
-function uniquePlaylistName(base) {
-  const root = String(base || 'YouTube Playlist').trim() || 'YouTube Playlist';
-  const taken = new Set(Array.from(state.playlists.values()).map((p) => String(p.name || '').toLowerCase()));
-  if (!taken.has(root.toLowerCase())) return root;
-  let n = 2;
-  while (taken.has((root + ' (' + n + ')').toLowerCase())) n++;
-  return root + ' (' + n + ')';
 }
 
 async function addTrackToPlaylist(playlistId, trackId) {

@@ -150,6 +150,10 @@ function updateProgressUI() {
     }
   }
   updateNowPlayingPanelProgress(time, dur);
+  if (state.isPlaying && typeof updateContinueCardProgress === 'function') {
+    const current = getCurrentTrack();
+    if (current) updateContinueCardProgress(current, time, dur);
+  }
   updateMediaSessionPosition();
 }
 

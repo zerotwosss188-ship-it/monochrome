@@ -212,6 +212,8 @@
   .switch input:checked + .switch-track { background: #fff; border-color: #fff; }
   .switch input:checked + .switch-track::after { transform: translateX(16px); background: #000; }
   .switch input:focus-visible + .switch-track { outline: 2px solid rgba(255, 255, 255, 0.72); outline-offset: 2px; }
+  .switch.disabled { opacity: 0.45; }
+  .switch input:disabled { cursor: not-allowed; }
   .segmented { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--bg-surface); border: 1px solid var(--border); }
   .seg-btn {
     background: transparent; border: none; color: var(--text-secondary); font-size: 12px; font-weight: 500;

@@ -30,6 +30,9 @@ function buildSettingsBodyHtml() {
   const sleepBtns = [['15', '15 min'], ['30', '30 min'], ['45', '45 min'], ['60', '60 min'], ['end', 'End of track'], ['off', 'Off']]
     .map(([v, l]) => '<button type="button" class="seg-btn" data-sleep-preset="' + v + '">' + l + '</button>')
     .join('');
+  const desktop = MonochromeNative.isDesktop();
+  const desktopSwitchClass = 'switch' + (desktop ? '' : ' disabled');
+  const desktopDisabled = desktop ? '' : ' disabled';
 
   return (
     '<div class="settings-section">' +
@@ -68,6 +71,27 @@ function buildSettingsBodyHtml() {
           '<span class="switch-track" aria-hidden="true"></span>' +
         '</label>' +
       '</div>' +
+    '</div>' +
+
+    '<div class="settings-section">' +
+      '<div class="settings-section-title">Desktop &amp; startup</div>' +
+      '<div class="settings-row">' +
+        '<div><div class="settings-label">Launch at Windows startup</div>' +
+        '<div class="settings-hint">Starts Monochrome minimized to the system tray when you sign in to Windows.</div></div>' +
+        '<label class="' + desktopSwitchClass + '" title="Launch at Windows startup">' +
+          '<input type="checkbox" data-launch-at-startup aria-label="Launch at Windows startup"' + (state.launchAtStartup ? ' checked' : '') + desktopDisabled + ' />' +
+          '<span class="switch-track" aria-hidden="true"></span>' +
+        '</label>' +
+      '</div>' +
+      '<div class="settings-row">' +
+        '<div><div class="settings-label">Minimize to tray when closed</div>' +
+        '<div class="settings-hint">Closing the window keeps music playing from the system tray. Visual effects pause automatically while hidden; right-click the tray icon for playback controls or to quit.</div></div>' +
+        '<label class="' + desktopSwitchClass + '" title="Minimize to tray when closed">' +
+          '<input type="checkbox" data-close-to-tray aria-label="Minimize to tray when closed"' + (state.closeToTray ? ' checked' : '') + desktopDisabled + ' />' +
+          '<span class="switch-track" aria-hidden="true"></span>' +
+        '</label>' +
+      '</div>' +
+      (desktop ? '' : '<div class="settings-hint" style="max-width:none;">Available in the installed Monochrome desktop app.</div>') +
     '</div>' +
 
     '<div class="settings-section">' +
@@ -137,6 +161,10 @@ function syncSettingsControls(scope) {
   if (pulseCb) pulseCb.checked = !!state.pulseEnabled;
   const perfCb = root.querySelector('[data-performance-mode]');
   if (perfCb) perfCb.checked = !!state.performanceMode;
+  const launchCb = root.querySelector('[data-launch-at-startup]');
+  if (launchCb) launchCb.checked = !!state.launchAtStartup;
+  const trayCb = root.querySelector('[data-close-to-tray]');
+  if (trayCb) trayCb.checked = !!state.closeToTray;
   root.querySelectorAll('[data-pulse-intensity]').forEach((b) => {
     const on = b.dataset.pulseIntensity === state.pulseIntensity;
     b.classList.toggle('active', on);
@@ -165,6 +193,71 @@ function syncSettingsControls(scope) {
   if (typeof renderStorageInfoUI === 'function') renderStorageInfoUI();
 }
 
+async function refreshLaunchAtStartupState(body) {
+  if (!MonochromeNative.isDesktop()) return;
+  try {
+    state.launchAtStartup = !!(await MonochromeNative.getAutostartEnabled());
+    if (body) syncSettingsControls(body);
+  } catch (e) {
+    console.error('Could not read startup setting:', e);
+  }
+}
+
+async function applyLaunchAtStartupSetting(enabled, body) {
+  const previous = !!state.launchAtStartup;
+  const wanted = !!enabled;
+  if (!MonochromeNative.isDesktop()) {
+    state.launchAtStartup = previous;
+    if (body) syncSettingsControls(body);
+    return state.launchAtStartup;
+  }
+  try {
+    const actual = await MonochromeNative.setAutostartEnabled(wanted);
+    state.launchAtStartup = !!actual;
+    toast(state.launchAtStartup
+      ? 'Monochrome will launch at Windows startup'
+      : 'Monochrome removed from Windows startup');
+  } catch (e) {
+    console.error('Startup setting failed:', e);
+    toast('Could not change startup setting', 'error');
+    try {
+      state.launchAtStartup = !!(await MonochromeNative.getAutostartEnabled());
+    } catch (err) {
+      state.launchAtStartup = previous;
+    }
+  }
+  if (body) syncSettingsControls(body);
+  return state.launchAtStartup;
+}
+
+async function handleLaunchAtStartupToggle(checkbox, body) {
+  checkbox.disabled = true;
+  try {
+    await applyLaunchAtStartupSetting(checkbox.checked, body);
+  } finally {
+    checkbox.disabled = !MonochromeNative.isDesktop();
+  }
+}
+
+async function applyCloseToTraySetting(enabled, body) {
+  const previous = !!state.closeToTray;
+  state.closeToTray = !!enabled;
+  if (MonochromeNative.isDesktop()) {
+    try {
+      await MonochromeNative.setCloseToTray(state.closeToTray);
+    } catch (e) {
+      console.error('Close-to-tray setting failed:', e);
+      state.closeToTray = previous;
+      toast('Could not change close-to-tray behavior', 'error');
+      if (body) syncSettingsControls(body);
+      return state.closeToTray;
+    }
+  }
+  saveSetting('closeToTray', state.closeToTray);
+  if (body) syncSettingsControls(body);
+  return state.closeToTray;
+}
+
 function bindSettingsModal(m) {
   const body = m.body;
   syncSettingsControls(body);
@@ -179,6 +272,10 @@ function bindSettingsModal(m) {
       setPerformanceMode(t.checked);
       syncPulseButtonsUI();
       syncSettingsControls(body);
+    } else if (t.matches('[data-launch-at-startup]')) {
+      handleLaunchAtStartupToggle(t, body);
+    } else if (t.matches('[data-close-to-tray]')) {
+      applyCloseToTraySetting(t.checked, body);
     } else if (t.matches('[data-eq-band]')) {
       state.eqPreset = getMatchingEqPreset();
       saveSetting('eqBands', state.eqBands.slice());
@@ -275,7 +372,10 @@ function showSettingsModal() {
     size: 'lg',
     bodyHtml: buildSettingsBodyHtml(),
     actionsHtml: '<button type="button" class="btn-primary" data-modal-close>Done</button>',
-    onMount: (m) => bindSettingsModal(m),
+    onMount: (m) => {
+      bindSettingsModal(m);
+      refreshLaunchAtStartupState(m.body);
+    },
   });
   refreshStorageInfo();
 }

@@ -126,7 +126,7 @@ function renderSearchResults(container) {
       html +=
         '<button type="button" class="playlist-option search-row" data-search-yt-source="' + escapeHtml(src.id) + '">' +
           '<span class="search-row-main"><svg class="ico ico-sm" aria-hidden="true"><use href="#i-youtube"/></svg>' + escapeHtml(src.title || 'YouTube Playlist') + '</span>' +
-          '<span class="search-row-meta">' + srcTracks.length + ' tracks' +
+          '<span class="search-row-meta">' + countLabel(srcTracks.length, 'track') +
             (matches(src.title) ? '' : ' · ' + hits + ' matching') + ' · Open</span>' +
         '</button>';
     });
@@ -161,10 +161,18 @@ function renderSearchResults(container) {
 
 function renderContent() {
   const container = $('content');
+  const showFocus = state.view === 'focus' && !(state.search && state.search.trim());
   // Leaving Focus view must not leave its countdown interval running on detached DOM.
-  if (state.view !== 'focus' && state.focusTimer) {
+  if (!showFocus && state.focusTimer) {
     clearInterval(state.focusTimer);
     state.focusTimer = null;
+  }
+  if (showFocus) {
+    enterFocusImmersive();
+  } else {
+    focusLastNonFocusView = state.view;
+    focusLastNonFocusPlaylistId = state.currentPlaylistId;
+    exitFocusImmersive();
   }
   if (state.search && state.search.trim()) {
     renderSearchResults(container);
@@ -173,7 +181,7 @@ function renderContent() {
   else if (state.view === 'playlists') {
     if (state.currentPlaylistId) renderPlaylistView(container, state.currentPlaylistId);
     else renderPlaylistsListView(container);
-  } else if (state.view === 'focus') {
+  } else if (showFocus) {
     renderFocusView(container);
   }
   ArtColors.hydrate(container);
@@ -183,11 +191,16 @@ function renderSidebar() {
   const container = $('sidebarPlaylists');
   const playlists = Array.from(state.playlists.values())
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const ytPlaylists = getYouTubePlaylistEntries();
 
-  if (playlists.length === 0) {
+  if (playlists.length === 0 && ytPlaylists.length === 0) {
     container.innerHTML = '<div style="padding:6px 10px;color:#52525b;font-size:12px;">No playlists yet</div>';
     return;
   }
+
+  const activeYtSourceId = state.youtubeSourceId && ytPlaylists.some((entry) => entry.source.id === state.youtubeSourceId)
+    ? state.youtubeSourceId
+    : (ytPlaylists[0] ? ytPlaylists[0].source.id : null);
 
   let html = '';
   playlists.forEach((pl) => {
@@ -195,13 +208,28 @@ function renderSidebar() {
     html +=
       '<button class="playlist-btn' + active + '" data-playlist-id="' + escapeHtml(pl.id) + '">' +
         '<svg class="ico ico-sm"><use href="#i-playlist"/></svg>' +
-        '<span style="overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(pl.name) + '</span>' +
+        '<span class="playlist-btn-label">' + escapeHtml(pl.name) + '</span>' +
       '</button>';
   });
+  if (ytPlaylists.length > 0) {
+    if (playlists.length > 0) html += '<div class="sidebar-sublabel">YouTube playlists</div>';
+    ytPlaylists.forEach(({ source }) => {
+      const title = source.title || 'YouTube Playlist';
+      const active = state.view === 'youtube' && activeYtSourceId === source.id ? ' active' : '';
+      html +=
+        '<button class="playlist-btn yt-playlist-btn' + active + '" data-yt-source-id="' + escapeHtml(source.id) + '" title="' + escapeHtml(title) + '">' +
+          '<svg class="ico ico-sm" aria-hidden="true"><use href="#i-youtube"/></svg>' +
+          '<span class="playlist-btn-label">' + escapeHtml(title) + '</span>' +
+        '</button>';
+    });
+  }
   container.innerHTML = html;
 
-  container.querySelectorAll('.playlist-btn').forEach((btn) => {
+  container.querySelectorAll('[data-playlist-id]').forEach((btn) => {
     btn.addEventListener('click', () => openPlaylist(btn.dataset.playlistId));
+  });
+  container.querySelectorAll('[data-yt-source-id]').forEach((btn) => {
+    btn.addEventListener('click', () => showYouTubeSource(btn.dataset.ytSourceId));
   });
 }
 

@@ -6,6 +6,10 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
+mod autostart;
+mod memory;
+mod tray;
+
 const METADATA_TIMEOUT_SECS: u64 = 8;
 const METADATA_CONNECT_TIMEOUT_SECS: u64 = 4;
 const MAX_METADATA_BYTES: usize = 256 * 1024;
@@ -339,7 +343,9 @@ fn report_initial_focus(window: &tauri::WebviewWindow) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(tray::DesktopState::default())
         .setup(|app| {
+            tray::build_tray(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(target_os = "windows")]
                 foreground::install(app, &window)?;
@@ -352,8 +358,29 @@ pub fn run() {
                         }
                     });
                 }
+                memory::configure_webview(&window);
+                // The window is created hidden so autostart launches (`--minimized`)
+                // stay in the tray; normal launches show it immediately.
+                let start_minimized = std::env::args_os()
+                    .any(|arg| arg == std::ffi::OsStr::new(autostart::START_MINIMIZED_ARG));
+                if !start_minimized {
+                    let _ = window.show();
+                }
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let prefs = window.state::<tray::DesktopState>();
+                if prefs.close_to_tray() && !prefs.is_quitting() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    memory::suspend_if_idle(window.app_handle());
+                }
+            }
         })
         .on_page_load(|webview, payload| {
             if webview.label() == "main"
@@ -365,16 +392,16 @@ pub fn run() {
             }
         })
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            tray::show_main_window(app);
         }))
         .invoke_handler(tauri::generate_handler![
             save_text_file,
             export_audio_files,
-            fetch_youtube_metadata
+            fetch_youtube_metadata,
+            autostart::get_autostart_enabled,
+            autostart::set_autostart_enabled,
+            tray::set_close_to_tray,
+            memory::set_playback_active
         ])
         .run(tauri::generate_context!())
         .expect("error while running Monochrome");

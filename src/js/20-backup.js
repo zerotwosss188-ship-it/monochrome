@@ -79,7 +79,7 @@ async function exportLibraryBackup() {
   const text = JSON.stringify(payload, null, 2);
   const date = new Date().toISOString().slice(0, 10);
   const filename = 'monochrome-backup-' + date + '.json';
-  const summary = payload.tracks.length + ' tracks · ' + payload.playlists.length + ' playlists';
+  const summary = countLabel(payload.tracks.length, 'track') + ' · ' + countLabel(payload.playlists.length, 'playlist');
 
   if (MonochromeNative.isDesktop()) {
     try {
@@ -157,7 +157,7 @@ async function restoreFromBackupFile(file) {
   }
   showConfirmModal({
     title: 'Restore backup?',
-    message: 'Backup from ' + dateLabel + ' — ' + ytCount + ' YouTube tracks, ' + localCount + ' local track entries, ' + payload.playlists.length + ' playlists.',
+    message: 'Backup from ' + dateLabel + ' — ' + countLabel(ytCount, 'YouTube track') + ', ' + countLabel(localCount, 'local track entry', 'local track entries') + ', ' + countLabel(payload.playlists.length, 'playlist') + '.',
     detail: 'New items are added and existing tracks and playlists are merged without deleting anything. Local audio files can\'t be restored from JSON unless they are already in this browser. Saved preferences in the backup will be applied.',
     confirmLabel: 'Restore',
     onConfirm: () => { applyBackup(payload); },
@@ -258,9 +258,21 @@ async function applyBackup(payload) {
   // Playlists: merge IDs that point at tracks we actually have.
   for (const raw of payload.playlists) {
     if (!raw || typeof raw.id !== 'string' || typeof raw.name !== 'string') continue;
-    const validIds = Array.isArray(raw.trackIds)
+    let validIds = Array.isArray(raw.trackIds)
       ? raw.trackIds.filter((id) => typeof id === 'string' && state.tracks.has(id))
       : [];
+    if (typeof raw.youtubeSourceId === 'string' && state.youtubeSources.has(raw.youtubeSourceId)) {
+      // Older backups contain auto-created mirror playlists for YouTube playlists.
+      // Those playlists live only in YouTube Streams now, so keep only user-added
+      // tracks outside the source as a normal playlist.
+      const sourceId = raw.youtubeSourceId;
+      const sourceTrackIds = new Set();
+      for (const t of state.tracks.values()) {
+        if (t.youtubeSourceId === sourceId) sourceTrackIds.add(t.id);
+      }
+      validIds = validIds.filter((id) => !sourceTrackIds.has(id));
+      if (validIds.length === 0) continue;
+    }
     const existing = state.playlists.get(raw.id);
     if (existing) {
       const before = existing.trackIds.length;
@@ -275,9 +287,6 @@ async function applyBackup(payload) {
         trackIds: Array.from(new Set(validIds)),
         createdAt: Number(raw.createdAt) || Date.now(),
       };
-      if (typeof raw.youtubeSourceId === 'string' && state.youtubeSources.has(raw.youtubeSourceId)) {
-        pl.youtubeSourceId = raw.youtubeSourceId;
-      }
       state.playlists.set(pl.id, pl);
       await savePlaylist(pl);
       newPlaylists++;
@@ -364,6 +373,11 @@ async function resetAllData() {
   stopSleepTimerInterval();
   state.sleepTimer = null;
   try { if (state.isPlaying) pausePlayback(); } catch (e) {}
+  try {
+    if (typeof MonochromeNative !== 'undefined' && MonochromeNative.isDesktop()) {
+      await MonochromeNative.setAutostartEnabled(false);
+    }
+  } catch (e) {}
   state.tracks.clear();
   state.playlists.clear();
   state.youtubeSources.clear();

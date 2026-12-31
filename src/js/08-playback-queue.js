@@ -10,7 +10,7 @@ function getCurrentTrack() {
 
 function getVisibleContextTracks() {
   if (state.view === 'library') {
-    let all = getAllTracks();
+    let all = getLibraryTracks();
     if (state.libraryFilter === 'local') all = all.filter((t) => t.type === 'local');
     else if (state.libraryFilter === 'youtube') all = all.filter((t) => t.type === 'youtube');
     return filterTracks(all);
@@ -223,6 +223,18 @@ function getResumePosition(track) {
   return pos;
 }
 
+// Exact paused position for a released local engine. Unlike getResumePosition this
+// keeps short pauses (under 5 s) exact while still restarting finished tracks.
+function getPausedResumeStart(track) {
+  if (!track) return 0;
+  if (LocalEngine.currentTrackId !== track.id) return getResumePosition(track);
+  const time = LocalEngine.getTime();
+  const duration = LocalEngine.getDuration() || Number(track.duration) || 0;
+  if (!isFinite(time) || time < 0.25) return 0;
+  if (duration > 0 && time >= duration - resumeEndGuard(duration)) return 0;
+  return time;
+}
+
 function getPlaybackPosition() {
   if (state.activeEngine === 'local') {
     return { time: LocalEngine.getTime(), dur: LocalEngine.getDuration() };
@@ -295,7 +307,8 @@ function onTrackEnded() {
     if (nextTrackId) playTrack(nextTrackId, { fromQueue: true });
   } else {
     state.isPlaying = false;
-    if (state.activeEngine === 'youtube') YouTubeEngine.unload();
+    if (state.activeEngine === 'local') LocalEngine.release();
+    else if (state.activeEngine === 'youtube') YouTubeEngine.unload();
     updatePlayerUI();
   }
 }
@@ -340,6 +353,8 @@ async function playTrack(trackId, opts) {
       startVisualizer();
     }
   } else {
+    // Switching to YouTube frees the local audio pipeline until a local track plays again.
+    LocalEngine.release();
     state.activeEngine = 'youtube';
     state.isPlaying = true;
     applyRememberedBpm(track);
@@ -371,7 +386,9 @@ function playFromContext(trackId, contextIds, opts) {
 function pausePlayback() {
   saveCurrentResumePosition(true);
   if (state.activeEngine === 'local') {
-    LocalEngine.pause();
+    // Release the decoder, blob URL, and Web Audio graph while paused; the
+    // saved position is restored by LocalEngine.play() on resume.
+    LocalEngine.release();
     stopVisualizer();
   } else if (state.activeEngine === 'youtube') {
     // Pausing ends the iframe session; resuming recreates it at the saved position.
@@ -396,11 +413,15 @@ function resumePlayback() {
   }
 
   if (state.activeEngine === 'local') {
-    LocalEngine.ensureAudioContext();
-    LocalEngine.audio.play().catch((e) => {
-      toast('Playback failed: ' + (e.message || 'error'), 'error');
-    });
     state.isPlaying = true;
+    if (LocalEngine.isReleased()) {
+      LocalEngine.play(track, getPausedResumeStart(track));
+    } else {
+      LocalEngine.ensureAudioContext();
+      LocalEngine.audio.play().catch((e) => {
+        toast('Playback failed: ' + (e.message || 'error'), 'error');
+      });
+    }
     startVisualizer();
   } else if (state.activeEngine === 'youtube') {
     state.isPlaying = true;

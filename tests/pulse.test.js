@@ -116,6 +116,70 @@ describe('PulseEngine DOM writes', () => {
   });
 });
 
+describe('Focus Mode pulse', () => {
+  function makeScope() {
+    return { style: { setProperty: vi.fn() } };
+  }
+  function lastVar(scope, name) {
+    const calls = scope.style.setProperty.mock.calls.filter(([prop]) => prop === name);
+    return calls.length ? Number(calls[calls.length - 1][1]) : null;
+  }
+  function runFirstYtTick(app, { focus, playerBar, npPanel, focusView }) {
+    app.sandbox.document.querySelector = (sel) => (sel === '.player-bar' ? playerBar : null);
+    app.sandbox.document.getElementById = (id) => {
+      if (id === 'npPanel') return npPanel;
+      if (id === 'focusView' && focus) return focusView;
+      return null;
+    };
+    let rafCb = null;
+    app.sandbox.requestAnimationFrame = (cb) => { rafCb = cb; return 1; };
+    app.define('YouTubeEngine', { getTime: () => 1 });
+    app.run("state.activeEngine = 'youtube'; state.isPlaying = true; state.pulseEnabled = true; state.pulseBpm = 100; state.pulseIntensity = 'calm';");
+    if (focus) app.run("document.documentElement.classList.add('focus-mode')");
+    app.run('PulseEngine.onPlaybackChange()');
+    rafCb(1000);
+    return rafCb;
+  }
+
+  it('pulses the Focus stage at full strength regardless of the Calm intensity setting', () => {
+    const regular = loadPulseApp();
+    const regularBar = makeScope();
+    const regularPanel = makeScope();
+    runFirstYtTick(regular.app, { focus: false, playerBar: regularBar, npPanel: regularPanel, focusView: makeScope() });
+    const calmBoom = lastVar(regularBar, '--pulse-boom');
+
+    const focused = loadPulseApp();
+    const focusBar = makeScope();
+    const focusPanel = makeScope();
+    const focusView = makeScope();
+    runFirstYtTick(focused.app, { focus: true, playerBar: focusBar, npPanel: focusPanel, focusView });
+
+    const focusBoom = lastVar(focusView, '--pulse-boom');
+    expect(focusBoom).toBeGreaterThan(0.1);
+    expect(focusBoom).toBeGreaterThan(calmBoom * 1.7);
+    expect(lastVar(focusView, '--pulse')).toBeGreaterThan(0);
+    expect(focusBar.style.setProperty).not.toHaveBeenCalled();
+    expect(focusPanel.style.setProperty).not.toHaveBeenCalled();
+  });
+
+  it('returns pulse writes to the player chrome after Focus Mode closes', () => {
+    const { app } = loadPulseApp();
+    const playerBar = makeScope();
+    const npPanel = makeScope();
+    const focusView = makeScope();
+    const nextFrame = runFirstYtTick(app, { focus: true, playerBar, npPanel, focusView });
+    expect(focusView.style.setProperty).toHaveBeenCalled();
+
+    app.run("document.documentElement.classList.remove('focus-mode')");
+    const focusWritesBefore = focusView.style.setProperty.mock.calls.length;
+    nextFrame(1040);
+
+    expect(playerBar.style.setProperty.mock.calls.length).toBeGreaterThan(0);
+    expect(npPanel.style.setProperty.mock.calls.length).toBeGreaterThan(0);
+    expect(focusView.style.setProperty.mock.calls.length).toBe(focusWritesBefore);
+  });
+});
+
 describe('Performance mode', () => {
   it('stops pulse updates even when enabled and focused', () => {
     const { app } = loadPulseApp();

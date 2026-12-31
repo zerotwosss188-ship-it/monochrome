@@ -9,6 +9,7 @@ function updatePlayerUI() {
 
   $('npTitle').textContent = track ? (track.title || 'Untitled') : 'No track playing';
   $('npArtist').textContent = track ? (track.artist || '') : 'Select a track to begin';
+  if (typeof updateFocusViewTrack === 'function') updateFocusViewTrack(track);
 
   // Now playing artwork
   const artImg = $('npArtImg');
@@ -85,6 +86,7 @@ function updatePlayerUI() {
       : '<svg class="ico ico-sm"><use href="#i-music"/></svg>';
   }
 
+  syncPlaybackActive();
   updateMediaSessionPlaybackState();
   updateTrackRowStates();
   updateProgressUI();

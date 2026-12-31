@@ -1,5 +1,19 @@
 'use strict';
 
+// Playback commands sent from the native tray menu (src-tauri/src/tray.rs).
+function handleTrayAction(action) {
+  if (action === 'play-pause') {
+    if (state.isPlaying) pausePlayback();
+    else resumePlayback();
+  } else if (action === 'next') {
+    const btn = $('nextBtn');
+    if (btn) btn.click();
+  } else if (action === 'previous') {
+    const btn = $('prevBtn');
+    if (btn) btn.click();
+  }
+}
+
 /* ============================================================================
    15. FILE PICKER & DRAG-DROP
    ============================================================================ */
@@ -371,7 +385,10 @@ function bindEvents() {
       e.preventDefault();
       adjustVolumeBy(-0.05);
     } else if (e.key === 'Escape') {
-      if (state.queueOpen) {
+      if (isFocusModeActive()) {
+        e.preventDefault();
+        leaveFocusMode();
+      } else if (state.queueOpen) {
         setQueueOpen(false);
         const qb = $('queueBtn');
         if (qb) { try { qb.focus({ preventScroll: true }); } catch (err) {} }
@@ -386,6 +403,9 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveCurrentResumePosition(true);
   });
+
+  // System tray menu actions dispatched by the desktop shell.
+  window.addEventListener('monochrome-tray', (e) => handleTrayAction(e && e.detail));
 
   // Media Session action handlers
   if ('mediaSession' in navigator) {

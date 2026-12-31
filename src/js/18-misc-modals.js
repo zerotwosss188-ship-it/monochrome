@@ -48,7 +48,7 @@ const SHORTCUT_GROUPS = [
   { title: 'Navigation & display', items: [
     { keys: ['/'], label: 'Focus the search box' },
     { keys: ['?'], label: 'Open this shortcut sheet' },
-    { keys: ['Esc'], label: 'Close a dialog, the queue, or the Now Playing sheet' },
+    { keys: ['Esc'], label: 'Exit Focus Mode or close a dialog, the queue, or the Now Playing sheet' },
     { keys: ['V'], label: 'Toggle YouTube video preview' },
     { keys: [','], label: 'Open Settings & more' },
   ] },

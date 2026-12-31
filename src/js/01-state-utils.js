@@ -49,6 +49,8 @@ const state = {
   pulseDefaultBpm: 100,        // global fallback tempo for YouTube streams without a remembered BPM
   pulseIntensity:  REDUCED_MOTION.matches ? 'calm' : 'balanced',
   performanceMode: false,      // pauses visualizer + pulse even while focused
+  closeToTray:     true,       // closing the window hides it to the tray (desktop)
+  launchAtStartup: false,      // Windows Run entry (queried from the desktop shell)
   librarySort:     'added',    // 'added' | 'title' | 'artist' | 'duration' | 'played'
   selectionMode:   false,
   selectedTrackIds: new Set(),
@@ -148,6 +150,11 @@ function formatTime(seconds) {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return m + ':' + String(s).padStart(2, '0');
+}
+
+function countLabel(count, singular, plural) {
+  const n = Number(count) || 0;
+  return n + ' ' + (n === 1 ? singular : (plural || singular + 's'));
 }
 
 function formatDurationDisplay(track) {

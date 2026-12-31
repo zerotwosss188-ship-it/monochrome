@@ -16,28 +16,50 @@ const LocalEngine = {
   _eqBypassed: null,
   _initialized: false,
   _pendingSeek: 0,
+  _released: false,
+  _releasedTime: 0,
+  _releasedDuration: 0,
+  _objectUrl: null,
+  volume: 1,
+  muted: false,
 
   init() {
     if (this._initialized) return;
     this._initialized = true;
-    this.audio = new Audio();
-    this.audio.preload = 'auto';
+    // The media element and audio graph are created on first playback so an idle
+    // or YouTube-only session never initialises local audio resources.
+    this.setVolume(state.volume);
+    this.setMuted(state.muted);
+  },
 
-    this.audio.addEventListener('ended', () => onTrackEnded());
-    this.audio.addEventListener('timeupdate', () => onTimeUpdate());
-    this.audio.addEventListener('loadedmetadata', () => {
+  _createAudio() {
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.volume = Math.max(0, Math.min(1, Number(this.volume) || 0));
+    audio.muted = !!this.muted;
+
+    audio.addEventListener('ended', () => {
+      if (this.audio !== audio) return;
+      onTrackEnded();
+    });
+    audio.addEventListener('timeupdate', () => {
+      if (this.audio !== audio) return;
+      onTimeUpdate();
+    });
+    audio.addEventListener('loadedmetadata', () => {
+      if (this.audio !== audio) return;
       if (this._pendingSeek > 0) {
         const target = this._pendingSeek;
         this._pendingSeek = 0;
         try {
-          const d = this.audio.duration;
-          this.audio.currentTime = (isFinite(d) && d > 0) ? Math.min(target, Math.max(0, d - 1)) : target;
+          const d = audio.duration;
+          audio.currentTime = (isFinite(d) && d > 0) ? Math.min(target, Math.max(0, d - 1)) : target;
         } catch (e) {}
       }
       onTimeUpdate();
       const track = state.tracks.get(this.currentTrackId);
       if (track && (!track.duration || !isFinite(track.duration))) {
-        const d = this.audio.duration;
+        const d = audio.duration;
         if (isFinite(d) && d > 0) {
           track.duration = d;
           saveTrack(track);
@@ -45,18 +67,23 @@ const LocalEngine = {
         }
       }
     });
-    this.audio.addEventListener('error', () => {
+    audio.addEventListener('error', () => {
+      if (this.audio !== audio || !audio.src) return;
       const track = state.tracks.get(this.currentTrackId);
       toast('Could not play: ' + (track ? track.title : 'unknown'), 'error');
       setTimeout(() => onTrackEnded(), 1000);
     });
+
+    this.audio = audio;
+    this._released = false;
   },
 
   async play(track, startAt) {
     if (!track || !track.blob) return;
-    this.setPlaybackRate(state.playbackRate || 1);
 
-    if (this.currentTrackId === track.id) {
+    // Same loaded track: the media element and audio graph are still alive.
+    if (!this._released && this.audio && this.currentTrackId === track.id) {
+      this.setPlaybackRate(state.playbackRate || 1);
       if (this.audio.ended) this.audio.currentTime = 0;
       this.ensureAudioContext();
       try { await this.audio.play(); } catch (e) {
@@ -65,11 +92,18 @@ const LocalEngine = {
       return;
     }
 
+    // After release() the old media element and AudioContext are gone; build fresh ones.
+    if (!this.audio) this._createAudio();
+    this._released = false;
+    this._releasedTime = 0;
+    this._releasedDuration = 0;
     this._pendingSeek = (startAt && startAt > 0) ? startAt : 0;
-    if (this.audio.src && this.audio.src.startsWith('blob:')) {
-      URL.revokeObjectURL(this.audio.src);
+    if (this._objectUrl) {
+      try { URL.revokeObjectURL(this._objectUrl); } catch (e) {}
+      this._objectUrl = null;
     }
-    this.audio.src = URL.createObjectURL(track.blob);
+    this._objectUrl = URL.createObjectURL(track.blob);
+    this.audio.src = this._objectUrl;
     // Loading a new source resets playbackRate to defaultPlaybackRate, so re-apply it here.
     this.setPlaybackRate(state.playbackRate || 1);
     this.currentTrackId = track.id;
@@ -80,7 +114,45 @@ const LocalEngine = {
     }
   },
 
+  // Idle teardown: pause frees the decoder buffers, blob URL, and Web Audio graph
+  // while keeping the paused position/duration available to the UI.
+  release() {
+    if (this._released && !this.audio && !this.audioCtx) return;
+    const audio = this.audio;
+    if (audio) {
+      const time = Number(audio.currentTime);
+      if (isFinite(time) && time >= 0) this._releasedTime = time;
+      const duration = Number(audio.duration);
+      if (isFinite(duration) && duration > 0) this._releasedDuration = duration;
+      try { audio.pause(); } catch (e) {}
+      try {
+        audio.removeAttribute('src');
+        audio.load();
+      } catch (e) {}
+    }
+    if (this._objectUrl) {
+      try { URL.revokeObjectURL(this._objectUrl); } catch (e) {}
+      this._objectUrl = null;
+    }
+    this.audio = null;
+    this._released = true;
+    if (this.audioCtx) {
+      const ctx = this.audioCtx;
+      try {
+        if (typeof ctx.close === 'function') ctx.close().catch(() => {});
+      } catch (e) {}
+    }
+    this.audioCtx = null;
+    this.analyser = null;
+    this.pulseAnalyser = null;
+    this.eqFilters = null;
+    this.source = null;
+    this._analysisConnected = false;
+    this._eqBypassed = null;
+  },
+
   ensureAudioContext() {
+    if (!this.audio) this._createAudio();
     if (!this.audioCtx) {
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -191,17 +263,33 @@ const LocalEngine = {
   },
 
   pause() { if (this.audio) this.audio.pause(); },
+  isReleased() { return !this.audio; },
   seek(sec) {
-    if (this.audio && isFinite(sec)) {
+    if (!isFinite(sec)) return;
+    if (this.audio) {
       try { this.audio.currentTime = sec; } catch (e) {}
+      return;
     }
+    const max = this._releasedDuration > 0 ? this._releasedDuration : sec;
+    this._releasedTime = clampNum(sec, 0, max);
   },
-  getTime() { return (this.audio && this.audio.currentTime) || 0; },
+  getTime() {
+    if (!this.audio) return this._releasedTime || 0;
+    return this.audio.currentTime || 0;
+  },
   getDuration() {
-    if (!this.audio) return 0;
-    const d = this.audio.duration;
-    return isFinite(d) ? d : 0;
+    if (this.audio) {
+      const d = this.audio.duration;
+      if (isFinite(d) && d > 0) return d;
+    }
+    return this._releasedDuration || 0;
   },
-  setVolume(v) { if (this.audio) this.audio.volume = Math.max(0, Math.min(1, v)); },
-  setMuted(m) { if (this.audio) this.audio.muted = !!m; },
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    if (this.audio) this.audio.volume = this.volume;
+  },
+  setMuted(m) {
+    this.muted = !!m;
+    if (this.audio) this.audio.muted = this.muted;
+  },
 };

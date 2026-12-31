@@ -1,7 +1,7 @@
 'use strict';
 
 function renderLibraryView(container) {
-  const all = getAllTracks();
+  const all = getLibraryTracks();
   let filteredByType = all;
   if (state.libraryFilter === 'local') filteredByType = all.filter((t) => t.type === 'local');
   else if (state.libraryFilter === 'youtube') filteredByType = all.filter((t) => t.type === 'youtube');
@@ -12,7 +12,8 @@ function renderLibraryView(container) {
   // Drop selections that no longer exist in the library.
   if (state.selectedTrackIds.size > 0) {
     for (const id of Array.from(state.selectedTrackIds)) {
-      if (!state.tracks.has(id)) state.selectedTrackIds.delete(id);
+      const t = state.tracks.get(id);
+      if (!t || !isLibraryTrack(t)) state.selectedTrackIds.delete(id);
     }
   }
 
@@ -30,7 +31,7 @@ function renderLibraryView(container) {
     '<div class="page-header">' +
       '<div>' +
         '<div class="page-title">Library</div>' +
-        '<div class="page-subtitle">' + all.length + ' total tracks' +
+        '<div class="page-subtitle">' + countLabel(all.length, 'total track', 'total tracks') +
           (state.selectionMode && state.selectedTrackIds.size ? ' · ' + state.selectedTrackIds.size + ' selected' : '') +
         '</div>' +
       '</div>' +
@@ -74,7 +75,7 @@ function renderLibraryView(container) {
       '<div class="empty">' +
         '<div class="empty-ico"><svg class="ico ico-lg"><use href="#i-music"/></svg></div>' +
         '<div class="empty-title">Your library is empty</div>' +
-        '<div class="empty-sub">Drop audio files anywhere or add a YouTube playlist.</div>' +
+        '<div class="empty-sub">Drop audio files anywhere or add a YouTube video by URL. YouTube playlists live in YouTube Streams.</div>' +
         '<button class="btn-primary" id="emptyAddSongsBtn"><svg class="ico ico-sm"><use href="#i-upload"/></svg> Add Songs</button>' +
       '</div>';
   } else if (filtered.length === 0 && !importing) {
@@ -180,8 +181,8 @@ function renderYouTubeView(container) {
     '<div class="page-header">' +
       '<div>' +
         '<div class="page-title">YouTube Streams</div>' +
-        '<div class="page-subtitle">' + all.length + ' streams' +
-          (state.youtubeSources.size ? ' · ' + state.youtubeSources.size + ' playlists' : '') +
+        '<div class="page-subtitle">' + countLabel(all.length, 'stream') +
+          (state.youtubeSources.size ? ' · ' + countLabel(state.youtubeSources.size, 'playlist') : '') +
         '</div>' +
       '</div>' +
       '<button class="btn-primary" id="ytHeaderAddBtn"><svg class="ico ico-sm"><use href="#i-plus"/></svg> Add URL</button>' +
@@ -239,7 +240,7 @@ function renderYouTubeView(container) {
         : fallback;
       const metaText = searching
         ? matchCount + ' match' + (matchCount === 1 ? '' : 'es')
-        : srcTracks.length + ' tracks';
+        : countLabel(srcTracks.length, 'track');
       html +=
         '<div class="yt-rail-card has-art-fill' + (isActive ? ' active' : '') + '" role="button" tabindex="0" ' +
           'aria-pressed="' + (isActive ? 'true' : 'false') + '" data-source-id="' + escapeHtml(src.id) + '" ' +

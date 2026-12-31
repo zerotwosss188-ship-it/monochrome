@@ -151,17 +151,16 @@ describe('applyBackup validation', () => {
     expect(yt4.youtubeSourceId).toBeNull();
     expect(yt4.youtubePlaylistId).toBeNull();
 
-    const pl1 = app.run('state.playlists.get("pl1")');
-    expect(pl1.name).toHaveLength(80);
-    expect(Array.from(pl1.trackIds)).toEqual(['yt1']);
-    expect(pl1.youtubeSourceId).toBe('src1');
+    // pl1 was an auto-created mirror of src1 holding only source tracks: dropped.
+    expect(app.run('state.playlists.has("pl1")')).toBe(false);
+    // pl2 points at a source that doesn't exist, so it's restored as a normal playlist.
     const pl2 = app.run('state.playlists.get("pl2")');
     expect(Array.from(pl2.trackIds)).toEqual(['yt4']);
     expect(pl2.youtubeSourceId).toBeUndefined();
 
     expect(spies.saveYouTubeSource).toHaveBeenCalledTimes(2);
     expect(spies.saveTrack).toHaveBeenCalledTimes(3);
-    expect(spies.savePlaylist).toHaveBeenCalledTimes(2);
+    expect(spies.savePlaylist).toHaveBeenCalledTimes(1);
 
     expect(app.run('state.volume')).toBe(1);
     expect(app.run('state.muted')).toBe(false);
@@ -175,6 +174,40 @@ describe('applyBackup validation', () => {
     expect(Array.from(app.run('state.eqBands'))).toEqual([12, -12, 0, 0, 0]);
     expect(spies.localSetRate).not.toHaveBeenCalled();
     expect(spies.localApplyEq).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores a legacy mirror playlist as a normal playlist with only user-added tracks', async () => {
+    const { app, spies } = loadBackupApp();
+    app.run(`
+      state.tracks.set('loc1', {
+        id: 'loc1', type: 'local', title: 'Local', artist: 'A', duration: 100,
+        filename: 'local.mp3', size: 42, blob: { keep: true },
+      });
+    `);
+
+    await app.call('applyBackup', {
+      youtubeSources: [
+        { id: 'src1', playlistId: 'PL_ok-1', title: 'Mix', videoIds: ['dQw4w9WgXcQ'] },
+      ],
+      tracks: [
+        {
+          id: 'yt1', type: 'youtube', videoId: 'dQw4w9WgXcQ', title: 'Song', artist: 'YT',
+          youtubeSourceId: 'src1', youtubePlaylistId: 'PL_ok-1', youtubePlaylistIndex: 0,
+        },
+      ],
+      playlists: [
+        {
+          id: 'pl-mirror', name: 'Old Mirror', createdAt: 10, youtubeSourceId: 'src1',
+          trackIds: ['yt1', 'loc1', 'missing', 'yt1'],
+        },
+      ],
+    });
+
+    const pl = app.run('state.playlists.get("pl-mirror")');
+    expect(pl.name).toBe('Old Mirror');
+    expect(Array.from(pl.trackIds)).toEqual(['loc1']);
+    expect(pl.youtubeSourceId).toBeUndefined();
+    expect(spies.savePlaylist).toHaveBeenCalledTimes(1);
   });
 
   it('merges local metadata onto existing tracks without restoring audio or adding unknown files', async () => {

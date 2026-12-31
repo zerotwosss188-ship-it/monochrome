@@ -8,12 +8,38 @@ function getAllTracks() {
     .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
 }
 
+function isLibraryTrack(track) {
+  // Tracks owned by an imported YouTube playlist live in YouTube Streams only;
+  // the Library lists local files and standalone YouTube videos.
+  return !!track && !(track.type === 'youtube' && track.youtubeSourceId);
+}
+
+function getLibraryTracks() {
+  return getAllTracks().filter(isLibraryTrack);
+}
+
 function getLocalTracks() {
   return getAllTracks().filter((t) => t.type === 'local');
 }
 
 function getYouTubeTracks() {
   return getAllTracks().filter((t) => t.type === 'youtube');
+}
+
+// Imported YouTube playlists stay stored only in state.youtubeSources. The
+// Playlists page and sidebar show derived entries (no mirrored playlists are
+// saved) and open them directly in YouTube Streams.
+function getYouTubePlaylistEntries() {
+  const tracksBySource = new Map();
+  for (const t of getAllTracks()) {
+    if (t.type !== 'youtube' || !t.youtubeSourceId) continue;
+    if (!tracksBySource.has(t.youtubeSourceId)) tracksBySource.set(t.youtubeSourceId, []);
+    tracksBySource.get(t.youtubeSourceId).push(t);
+  }
+  return Array.from(state.youtubeSources.values())
+    .map((source) => ({ source, tracks: tracksBySource.get(source.id) || [] }))
+    .filter((entry) => entry.tracks.length > 0)
+    .sort((a, b) => (a.source.addedAt || 0) - (b.source.addedAt || 0));
 }
 
 function filterTracks(tracks) {
@@ -263,6 +289,35 @@ function refreshContinueStrip() {
     });
   });
   ArtColors.hydrate(box);
+  syncContinueCardToPlayback();
+}
+
+function updateContinueCardProgress(track, time, dur) {
+  if (!track) return;
+  const box = $('continueSection');
+  if (!box) return;
+  const cards = box.querySelectorAll('[data-continue-id]');
+  let card = null;
+  for (const el of cards) {
+    if (el.dataset && el.dataset.continueId === track.id) { card = el; break; }
+  }
+  if (!card) return;
+  const metaEl = card.querySelector('.continue-meta');
+  const barEl = card.querySelector('.continue-progress i');
+  const d = Number(dur) || 0;
+  const pos = Math.max(0, Number(time) || 0);
+  if (metaEl) metaEl.textContent = formatTime(pos) + (d > 0 ? ' / ' + formatTime(d) : '');
+  if (barEl) barEl.style.width = (d > 0 ? clampNum(Math.round((pos / d) * 100), 2, 100) : 4) + '%';
+}
+
+function syncContinueCardToPlayback() {
+  // Only mirror live playback while a track is actually playing; paused/ended
+  // states refresh the strip from the saved resume position instead.
+  if (!state.isPlaying || !state.activeEngine) return;
+  const track = typeof getCurrentTrack === 'function' ? getCurrentTrack() : null;
+  if (!track || typeof getPlaybackPosition !== 'function') return;
+  const pos = getPlaybackPosition();
+  updateContinueCardProgress(track, pos.time, pos.dur);
 }
 
 /* ---- Rich hero banner (shared by playlist + YouTube views) ---- */
